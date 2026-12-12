@@ -1,0 +1,186 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesa Registro</title>
+<style>
+:root{--bg:#f5f7f4;--card:#fff;--green:#527b62;--text:#1d2923;--muted:#718078}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{background:var(--green);color:white;padding:22px;text-align:center}
+header h1{margin:0;font-size:25px}
+main{max-width:600px;margin:auto;padding:18px}
+.card{background:var(--card);padding:18px;margin:15px 0;border-radius:16px;box-shadow:0 2px 9px #0001}
+input{width:100%;padding:14px;border:1px solid #ccd5ce;border-radius:9px;font-size:18px;margin:10px 0}
+button{border:0;border-radius:10px;padding:13px 17px;margin:5px 3px;font-size:15px;font-weight:bold;background:var(--green);color:white}
+button.secondary{background:#e5ebe6;color:var(--text)}
+button.danger{background:#b94747}
+button:disabled{opacity:.45}
+video{width:100%;background:#17201b;border-radius:12px;max-height:420px}
+.hidden{display:none!important}
+.status{color:var(--muted);font-size:14px;margin:12px 0}
+.clip{padding:13px 0;border-bottom:1px solid #e1e7e2}
+.clip a{color:var(--green);font-weight:bold}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+<h1>Mesa Registro</h1>
+<p>Registro de vídeos</p>
+</header>
+
+<main>
+<section id="login" class="card">
+<h2>Acesso protegido</h2>
+<p>Digite seu PIN para entrar.</p>
+<input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="Digite o PIN">
+<button id="enter">Entrar</button>
+<p id="loginMsg" class="status">PIN de demonstração: 1234</p>
+</section>
+
+<section id="app" class="hidden">
+<div class="card">
+<h2>Câmera</h2>
+<video id="preview" autoplay muted playsinline></video>
+<p id="status" class="status">Câmera desligada.</p>
+<button id="camera">Ativar câmera</button>
+<button id="start" disabled>Iniciar gravação</button>
+<button id="stop" class="danger" disabled>Parar gravação</button>
+</div>
+
+<div class="card">
+<h2>Meus clipes</h2>
+<p class="status">Os vídeos ficam disponíveis nesta sessão. Baixe-os para guardar no celular.</p>
+<div id="clips">Nenhum vídeo gravado.</div>
+</div>
+
+<div class="card">
+<button id="logout" class="secondary">Sair</button>
+</div>
+</section>
+</main>
+
+<footer>
+Mesa Registro • Protótipo de teste • Gravação visível
+</footer>
+
+<script>
+const $=id=>document.getElementById(id);
+let stream=null;
+let recorder=null;
+let chunks=[];
+let count=0;
+
+$('enter').onclick=()=>{
+  if($('pin').value==='1234'){
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('loginMsg').textContent='';
+  }else{
+    $('loginMsg').textContent='PIN incorreto. Tente novamente.';
+  }
+};
+
+async function startCamera(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'}},
+      audio:true
+    });
+    $('preview').srcObject=stream;
+    $('status').textContent='Câmera ligada. A gravação ainda não começou.';
+    $('start').disabled=false;
+    $('camera').disabled=true;
+  }catch(error){
+    $('status').textContent='Não foi possível acessar a câmera. Verifique as permissões do navegador.';
+  }
+}
+
+$('camera').onclick=startCamera;
+
+$('start').onclick=()=>{
+  if(!stream)return;
+  chunks=[];
+  let options={};
+  if(MediaRecorder.isTypeSupported('video/webm;codecs=vp9')){
+    options.mimeType='video/webm;codecs=vp9';
+  }else if(MediaRecorder.isTypeSupported('video/webm')){
+    options.mimeType='video/webm';
+  }
+
+  try{
+    recorder=new MediaRecorder(stream,options);
+    recorder.ondataavailable=e=>{
+      if(e.data&&e.data.size>0)chunks.push(e.data);
+    };
+    recorder.onstop=saveClip;
+    recorder.start(1000);
+    $('status').textContent='● GRAVANDO — gravação em andamento';
+    $('start').disabled=true;
+    $('stop').disabled=false;
+  }catch(error){
+    $('status').textContent='Erro ao iniciar a gravação.';
+  }
+};
+
+$('stop').onclick=()=>{
+  if(recorder&&recorder.state==='recording'){
+    recorder.stop();
+    $('status').textContent='Gravação encerrada.';
+    $('start').disabled=false;
+    $('stop').disabled=true;
+  }
+};
+
+function saveClip(){
+  if(!chunks.length)return;
+  const blob=new Blob(chunks,{type:'video/webm'});
+  const url=URL.createObjectURL(blob);
+  count++;
+
+  const item=document.createElement('div');
+  item.className='clip';
+
+  const title=document.createElement('p');
+  title.textContent='Vídeo '+count;
+
+  const link=document.createElement('a');
+  link.href=url;
+  link.download='mesa-registro-'+count+'.webm';
+  link.textContent='Baixar vídeo';
+
+  item.append(title,link);
+  $('clips').prepend(item);
+}
+
+function stopCamera(){
+  if(recorder&&recorder.state==='recording'){
+    recorder.stop();
+  }
+  if(stream){
+    stream.getTracks().forEach(track=>track.stop());
+    stream=null;
+  }
+  $('preview').srcObject=null;
+  $('camera').disabled=false;
+  $('start').disabled=true;
+  $('stop').disabled=true;
+  $('status').textContent='Câmera desligada.';
+}
+
+$('logout').onclick=()=>{
+  stopCamera();
+  $('app').classList.add('hidden');
+  $('login').classList.remove('hidden');
+  $('pin').value='';
+};
+
+window.addEventListener('beforeunload',()=>{
+  if(stream)stream.getTracks().forEach(track=>track.stop());
+});
+</script>
+</body>
+</html>
